@@ -1,0 +1,444 @@
+<!-- 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh -->
+{% extends "base.html" %}
+{% from "macros.html" import ticker, breadth_glance, scan_freshness, soft_allow_glance, pretrade_glance, next_buy_glance, book_risk_glance, mark_coverage_glance, ledger_health_glance, entry_gates_glance, calm_streak_glance, promote_ab_glance, crypto_policy_glance, exit_policy_glance, earnings_blackout_glance, ai_mode_glance, ai_roles_glance, laya_glance, ai_debate_glance, ai_validate_scope_glance, session_glance, equity_hours_glance, breakout_guard_glance, loss_rotation_glance, stale_rotation_glance, book_posture_glance, junk_filter_glance, universe_discovery_glance, atr_display_glance, entry_slots_glance, promote_contract_glance, gate_roles_glance, gate_params_glance, book_limits_glance, rebuy_cooldown_glance, daily_loss_glance, concentration_glance, listed_fund_overlap_glance, post_sl_cooldown_glance, loop_cadence_glance, improve_tick_glance, fee_allowance_glance, fee_burn_glance, stuck_capital_glance, min_hold_lock_glance, postmortem_glance %}
+{% block content %}
+<header class="page-head">
+  <p class="eyebrow">Breadth</p>
+  <h1>Scan log · {{ day }}</h1>
+  <p class="lede">
+    Trader opportunity report for this UTC day.
+    These names feed the Recent days pulse counts.
+  </p>
+  {% if day_meta.bit %}
+  <p class="sysline{% if day_meta.tone == 'warn' %} v down{% endif %}" id="scan-log-day-meta-h">
+    {{ day_meta.bit }}
+  </p>
+  {% endif %}
+  {{ scan_freshness(snap) }}
+  {% if coverage_line %}
+  <p class="sysline{% if coverage_line.startswith('scan coverage missing') or 'stamp missing' in coverage_line %} v down{% endif %}">{{ coverage_line }}</p>
+  {% endif %}
+  <p class="sysline">
+    <a href="{{ '/desk/breadth'|desk_href(snap.account_id) }}">← Back to Breadth</a>
+    {% if archive_file %} · file {{ archive_file }}{% endif %}
+  </p>
+  {% if contentful_newest %}
+  {% set n_warn = newest_warn|default(false) %}
+  {% set n_meta = newest_meta|default('quiet') or 'quiet' %}
+  <details class="newest-honesty{% if n_warn %} warn{% endif %}" id="scan-log-newest-h"{% if n_warn %} open{% endif %}>
+    <summary>Newest contentful <span class="meta">{{ n_meta }}</span></summary>
+    <p class="sub">The open scan is the later of several good same-day publishes. prior and open are filename clocks (UTC). +gap is the last step from the previous good report, not age-since-now and not file mtime. When three or more are good, first is the day's earliest clock and since first is the span from that publish. When four or more are good, N between first and prior counts the good publishes those three clocks do not name, and mid / mids name when those middles sat. An unreadable first/prior/open stamp speaks stamp missing. Mid-stamp thin/share sits under mid stamps. End-stamp missing share sits under end stamps. Display only; not a gate.</p>
+    <p class="weight{% if n_warn %} warn{% endif %}">{{ contentful_newest }}</p>
+  </details>
+  {% endif %}
+  {% if contentful_mid_stamps %}
+  {% set mid_meta = mid_stamps_meta|default('thin') %}
+  <details class="mid-stamps-honesty{% if mid_stamps_warn %} warn{% endif %}" id="scan-log-mid-stamps-h"{% if mid_stamps_warn %} open{% endif %}>
+    <summary>Mid stamps <span class="meta">{{ mid_meta }}</span></summary>
+    <p class="sub">Readable mid filename clocks are fewer than the between count — absolute thin ≠ missing share, and lean ≠ ±pp. Display only; not a gate.</p>
+    <p class="weight{% if mid_stamps_warn %} warn{% endif %}">{{ contentful_mid_stamps }}</p>
+  </details>
+  {% endif %}
+  {% if contentful_end_stamps %}
+  {% set end_meta = end_stamps_meta|default('thin') %}
+  <details class="end-stamps-honesty{% if end_stamps_warn %} warn{% endif %}" id="scan-log-end-stamps-h"{% if end_stamps_warn %} open{% endif %}>
+    <summary>End stamps <span class="meta">{{ end_meta }}</span></summary>
+    <p class="sub">Unstamped first/prior/open ownership — absolute missing ≠ share, and lean ≠ ±pp. Role stamp missing stays under newest. Display only; not a gate.</p>
+    <p class="weight{% if end_stamps_warn %} warn{% endif %}">{{ contentful_end_stamps }}</p>
+  </details>
+  {% endif %}
+  {% if replay_skip %}
+  <details class="replay-honesty{% if replay_warn %} warn{% endif %}" id="scan-log-replay-h"{% if replay_warn %} open{% endif %}>
+    <summary>Replay skip <span class="meta">{% if replay_warn %}warn{% else %}quiet{% endif %}</span></summary>
+    <p class="sub">Same-day failed scan replay left out of the kept log. The count names empty, damaged, blank, or unkeyed. Display only; not a gate.</p>
+    <p class="weight{% if replay_warn %} warn{% endif %}">{{ replay_skip }}</p>
+  </details>
+  {% endif %}
+</header>
+
+{{ pretrade_glance(
+  snap,
+  "scan-log-pretrade-h",
+  "/desk",
+  "Overview →",
+  "Checklist as of this day's sells, fees, and post-SL clock — older logs do not inherit today's PASS. FAIL blocks buys; WARN is fee burn / cooldown / day loss."
+) }}
+
+{{ next_buy_glance(
+  snap,
+  "scan-log-size-h",
+  "/desk",
+  "Overview size →",
+  "Suggested next-buy € as of this day's last fill and open book — older logs do not inherit today's sizer. Display only; not a gate."
+) }}
+
+{{ soft_allow_glance(
+  snap,
+  "scan-log-soft-allow-h",
+  "/desk/ops#soft-h",
+  "Ops memory →",
+  "Fail-open memory as of this day's scan — older logs do not inherit today's cool expired ring. Not a gate."
+) }}
+
+{{ entry_gates_glance(
+  snap,
+  "scan-log-gates-h",
+  "/desk/ops#cfg-h",
+  "Ops knobs →",
+  "Soft entry filters beside the day archive — display only; flip on Ops."
+) }}
+
+{{ calm_streak_glance(
+  snap,
+  "scan-log-calm-h",
+  "/desk/ops#calm-h",
+  "Ops calm →",
+  "Promote compose-default unlock beside the day archive — Window A sample as of this day's scan; calm ≠ edge; detail on Ops."
+) }}
+
+{{ promote_ab_glance(
+  snap,
+  "scan-log-promote-ab-h",
+  "/desk/ops#ops-promote",
+  "Ops promote →",
+  "Fee-adjusted A/B window as of this day's scan — older logs do not inherit today's fills. Do not flip promote mid-window."
+) }}
+
+{{ book_posture_glance(
+  snap,
+  "scan-log-book-posture-h",
+  "/desk/book",
+  "Book →",
+  "Open/at_cap/overweight as of this day's scan book. Older logs do not inherit today's live slots. Display only."
+) }}
+
+{{ book_risk_glance(
+  snap,
+  "scan-log-book-risk-h",
+  "/desk/book",
+  "Full book →",
+  "Slots, posture, and cash from that day's open book and last fill — at_cap/overweight speak TP/SL live (no buys ≠ exits off). A missing cash stamp still speaks cash n/a."
+) }}
+
+{{ mark_coverage_glance(
+  snap,
+  "scan-log-marks-h",
+  "/desk/book",
+  "Book marks →",
+  "Mark coverage from that day's open book and archive sleeve prices — cost fallback is dormant. Incomplete coverage warns. Not a gate."
+) }}
+
+{{ ledger_health_glance(
+  snap,
+  "scan-log-ledger-h",
+  "/desk/book",
+  "Book ledger →",
+  "Ledger parse check from fills at or before that day's scan clock. Bad lines are named. Good rows stay. Not a gate."
+) }}
+
+{# MonsterDeveloper simplicity: keep first viewport short; policy lines stay available. #}
+{% set policy_meta = snap.policy_honesty_meta|default('crypto · exits · AI · gates · fees') %}
+{% set policy_warn = snap.policy_honesty_warn|default(false) %}
+<details class="policy-honesty{% if policy_warn %} warn{% endif %}" id="policy-honesty"{% if policy_warn %} open{% endif %}>
+  <summary>Policy honesty <span class="meta">{{ policy_meta }}</span></summary>
+    <p class="sub">Display-only rules. Not new entry gates. Ops keeps the toggles. Hours, Universe, ATR, day loss, rebuy, Hold lock, Stuck, Conc, Funds, Posture, Book risk, Marks, Ledger, Next buy, Pre-trade, fee allowance, and fee burn follow this day's strips, not today's live chip. Debate and LAYA follow this day's retained ring, or speak stamp missing when that ring has rolled. Improve follows this day's last hourly tick, or speaks stamp missing when the log has rolled. Soft-allow clash follows this day's scan clock.</p>
+
+{{ crypto_policy_glance(
+  snap,
+  "scan-log-crypto-h",
+  "/desk/screener#crypto-h",
+  "Screener crypto →",
+  "Live crypto slot beside the day archive — BTC/ETH only · one slot · ±10% exits. Not a gate."
+) }}
+
+{{ exit_policy_glance(
+  snap,
+  "scan-log-exit-h",
+  "/desk/book",
+  "Book →",
+  "Stock exit bands beside the day archive — TP +8% / SL −5% / rotate ≥+5%. Not ATR."
+) }}
+
+{{ earnings_blackout_glance(
+  snap,
+  "scan-log-earnings-h",
+  "/desk/screener",
+  "Screener →",
+  "Stock blackout 2d/1d; empty/bad Yahoo → allow (suspect); crypto exempt."
+) }}
+
+{{ ai_mode_glance(
+  snap,
+  "scan-log-ai-h",
+  "/desk/ops#ops-ai-mode",
+  "Ops AI →",
+  "AI path beside the day archive — off / validate / full + multi-role. Rules first."
+) }}
+
+{{ ai_roles_glance(
+  snap,
+  "scan-log-ai-roles-h",
+  "/desk/ideas",
+  "Ideas →",
+  "Multi-role beside the day archive — bull/bear/risk; HOLD when on; idle when off."
+) }}
+
+{{ laya_glance(
+  snap,
+  "scan-log-laya-h",
+  "/desk/ops#ops-ai-mode",
+  "Ops AI →",
+  "Last advisory as of this day's scan — older logs do not inherit today's live ring. Clash if they disagree. Advisory on speaks TP/SL live (reject/hold ≠ exits off). Fail-open; not a gate."
+) }}
+
+{{ ai_debate_glance(
+  snap,
+  "scanlog-ai-debate-h",
+  "/desk/ideas#debate-h",
+  "Ideas debates →",
+  "Validate memory as of this day's scan — older logs do not inherit today's live debate ring. Display only."
+) }}
+
+{{ ai_validate_scope_glance(
+  snap,
+  "scan-log-ai-scope-h",
+  "/desk/ops#ops-ai-mode",
+  "Ops AI →",
+  "Top-N LLM scope beside the day archive — rest keep scanner score. Display only."
+) }}
+
+{{ session_glance(
+  snap,
+  "scan-log-session-h",
+  "/desk/screener",
+  "Screener →",
+  "US session from the scan clock for this day — weekend is crypto-only. Display only."
+) }}
+
+{{ equity_hours_glance(
+  snap,
+  "scan-log-equity-hours-h",
+  "/desk/screener",
+  "Screener →",
+  "US vs Xetra from the scan clock for this day — .DE is not US hours; crypto 24/7."
+) }}
+
+{{ breakout_guard_glance(
+  snap,
+  "scan-log-breakout-h",
+  "/desk/screener#brk-h",
+  "Breakouts →",
+  "Breakout entry guards beside the day archive — AI BUY · LOW blocked · pullback."
+) }}
+
+{{ loss_rotation_glance(
+  snap,
+  "scan-log-loss-rot-h",
+  "/desk/book",
+  "Book →",
+  "No loss-rotation beside the day archive — TP/SL live (losers stay ≠ exits off); rotate winners only."
+) }}
+
+{{ stale_rotation_glance(
+  snap,
+  "scan-log-stale-rot-h",
+  "/desk/book",
+  "Book →",
+  "Stale rotation beside the day archive — off full scan list + top-N replacement."
+) }}
+
+{{ junk_filter_glance(
+  snap,
+  "scan-log-junk-h",
+  "/desk/screener",
+  "Screener →",
+  "Junk/noise filters beside the day archive — stables/leveraged dropped; crypto ≥ $1."
+) }}
+
+{{ universe_discovery_glance(
+  snap,
+  "scan-log-universe-h",
+  "/desk/screener",
+  "Screener →",
+  "Yahoo cache for this UTC day — older logs speak stamp missing rather than today's cache age; not auto-buy."
+) }}
+
+{{ atr_display_glance(
+  snap,
+  "scan-log-atr-h",
+  "/desk/screener",
+  "Screener →",
+  "ATR / R:R for this day's scan — older logs use that archive's notes rather than today's live coverage; live exits use TP/SL."
+) }}
+
+{{ entry_slots_glance(
+  snap,
+  "scanlog-entry-slots-h",
+  "/desk/screener",
+  "Screener →",
+  "Day drill-down — entry ranking uses score band + interleave. Display only."
+) }}
+
+{{ promote_contract_glance(
+  snap,
+  "scanlog-promote-contract-h",
+  "/desk/ops#ops-promote",
+  "Ops promote →",
+  "Day drill-down — promote entry contract honesty. Display only."
+) }}
+
+{{ gate_roles_glance(
+  snap,
+  "scanlog-gate-roles-h",
+  "/desk/ops#ops-regime",
+  "Ops gates →",
+  "Day drill-down — regime vs RS vs breadth roles; starve→RS off first."
+) }}
+
+{{ gate_params_glance(
+  snap,
+  "scanlog-gate-params-h",
+  "/desk/ops#ops-regime",
+  "Ops gates →",
+  "Day drill-down — SMA / RS lookback / scan A/D mins; fail-open. Display only."
+) }}
+
+{{ book_limits_glance(
+  snap,
+  "scan-log-book-limits-h",
+  "/desk/ops#ops-max-pos",
+  "Ops book →",
+  "Slots · min hold · fee preset beside the day archive — packaging ≠ edge. Not a gate."
+) }}
+
+{{ rebuy_cooldown_glance(
+  snap,
+  "scan-log-rebuy-h",
+  "/desk/ops#ops-min-hold",
+  "Ops hold →",
+  "Same-symbol rebuy lock as of this day's scan — older logs do not inherit today's clear. Not a gate."
+) }}
+
+{{ daily_loss_glance(
+  snap,
+  "scan-log-day-loss-h",
+  "/desk#pretrade-h",
+  "Pre-trade →",
+  "UTC-day realized for this scan day vs −2% halt — older logs use that day's sells rather than today's live P&L. Soft buy block only."
+) }}
+
+{{ concentration_glance(
+  snap,
+  "scan-log-conc-h",
+  "/desk/book",
+  "Book →",
+  "Largest name vs 30% of that day's cash-plus-marks equity — older logs do not use a book-only percent. Headroom before size blocks."
+) }}
+
+{{ listed_fund_overlap_glance(
+  snap,
+  "scan-log-fund-overlap-h",
+  "/desk/book",
+  "Book →",
+  "Same-theme ETF/ETC doubles as of this day's open book — older logs do not inherit today's SPY/SXR8 strip. Display only."
+) }}
+
+{{ post_sl_cooldown_glance(
+  snap,
+  "scan-log-post-sl-h",
+  "/desk#pretrade-h",
+  "Pre-trade →",
+  "After SL, ≥4h buy block as of this day's scan — older logs do not inherit today's last-SL age. Soft WARN only."
+) }}
+
+{{ loop_cadence_glance(
+  snap,
+  "scan-log-loop-cadence-h",
+  "/desk/ops#ops-scan-trade",
+  "Ops cadence →",
+  "Scan vs trade sleep beside the day archive — floors ≥15m / ≥5m. Packaging ≠ edge."
+) }}
+
+{{ improve_tick_glance(
+  snap,
+  "scan_log-improve-tick-h",
+  "/desk/ops#logs-h",
+  "Ops logs →",
+  "Last Cursor improve tick as of this day's scan — older logs do not inherit today's live just-now strip. Fresh ≤75m · aging ≤3h · else stale. Display only."
+) }}
+
+{{ fee_allowance_glance(
+  snap,
+  "scan-log-fee-allowance-h",
+  "/desk/ops#ops-fee-preset",
+  "Ops fees →",
+  "Free monthly legs as of this day's scan — older logs do not inherit today's remaining quota or a later month. Not a gate."
+) }}
+
+{{ fee_burn_glance(
+  snap,
+  "scan-log-fee-burn-h",
+  "/desk/ops#ops-fee-preset",
+  "Ops fees →",
+  "Fee drag vs start and realized P&L as of this day's scan — older logs do not inherit today's cumulative burn. Not a gate."
+) }}
+
+{{ stuck_capital_glance(
+  snap,
+  "scan-log-stuck-h",
+  "/desk/book",
+  "Book →",
+  "Past min-hold underwater as of this day's scan — older logs do not inherit today's trapped names. Not a gate."
+) }}
+
+{{ min_hold_lock_glance(
+  snap,
+  "scan-log-min-hold-lock-h",
+  "/desk/ops#ops-min-hold",
+  "Ops hold →",
+  "Lots still inside min-hold as of this day's scan — older logs do not inherit today's rotate/trim OK. Not a gate."
+) }}
+
+{{ postmortem_glance(
+  snap,
+  "scan-log-post-h",
+  "/desk/book#post-h",
+  "Book rounds →",
+  "Newest closed round beside the day archive — full thesis list on Book. Not a gate."
+) }}
+
+</details>
+
+{{ breadth_glance(
+  snap,
+  "scan-log-breadth-h",
+  "Scan breadth for this day",
+  "Scan-list A/D for this UTC day — same pulse as Breadth Recent days; display only. Weak A/D speaks TP/SL live (buy skip ≠ exits off)."
+) }}
+
+<section class="block" aria-labelledby="scan-log-h">
+  <h2 id="scan-log-h">Report</h2>
+  <pre class="scan-log" tabindex="0">{{ body }}</pre>
+</section>
+{% if not report_has_listed_funds %}
+<section class="block" aria-labelledby="scan-log-funds-h">
+  <h2 id="scan-log-funds-h">Listed funds</h2>
+  <p class="sub">Curated ETF / metal ETC sleeve from this day's JSON twin — older text reports omitted it. Display only; live buys still follow book rules.</p>
+  {% if listed_funds %}
+  <ul class="leaders">
+    {% for f in listed_funds %}
+    <li>
+      {{ ticker(f.symbol, f.name) }}
+      <span class="meta">{% if f.theme_label %}{{ f.theme_label }}{% elif f.asset_class %}{{ f.asset_class }}{% else %}fund{% endif %} · {% if f.pct_from_high is none %}n/a from high{% else %}{{ "%.1f"|format(f.pct_from_high) }}% from high{% endif %}{% if f.daily_change_pct is not none %} · <span class="{% if f.daily_change_pct >= 0 %}up{% else %}down{% endif %}">{{ "%+.1f"|format(f.daily_change_pct) }}% 24h</span>{% endif %}</span>
+      <span class="amt">{% if f.price is none %}n/a{% else %}€{{ "{:,.2f}".format(f.price) }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif listed_funds_present %}
+  <p class="empty">No listed-fund rows in this day's scan archive.</p>
+  {% else %}
+  <p class="empty">Listed-fund sleeve missing from this day's scan — coverage incomplete, not a quiet empty fund day.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

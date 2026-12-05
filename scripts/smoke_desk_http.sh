@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+# Live HTTP smoke for the paper desk. Exit 0 only if every route returns 200
+# and key payloads include expected fields. Run after desk/backend changes.
+# FinRobot / portfolio AI / xang1234: HTTP 200 on /health alone cannot hide
+# ledger damage, thin trades/holdings, last-known LLM, Debate unavailable, or
+# thin realized that healthcheck/watchdog/Connections already speak via
+# openbb_health_honesty (watch quiet + xang1234 #909 history-gap ≠ no-change).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+BASE="${DESK_BASE_URL:-http://127.0.0.1:7779}"
+fail=0
+
+check() {
+  local path="$1" expect="${2:-}"
+  local code body
+  body="$(mktemp)"
+  code="$(curl -sS -o "$body" -w "%{http_code}" --max-time 20 "${BASE}${path}" || echo "000")"
+  if [[ "$code" != "200" ]]; then
+    echo "FAIL ${path} → HTTP ${code}"
+    fail=1
+  elif [[ -n "$expect" ]] && ! grep -q -- "$expect" "$body"; then
+    echo "FAIL ${path} → missing '${expect}'"
+    fail=1
+  else
+    echo "OK   ${path} (${code})"
+  fi
+  rm -f "$body"
+}
+
+echo "smoke desk @ ${BASE}"
+# /health: HTTP + honesty (peer to healthcheck / watchdog / Connections).
+_health_body="$(mktemp)"
+_health_code="$(curl -sS -o "$_health_body" -w "%{http_code}" --max-time 20 "${BASE}/health" || echo "000")"
+if [[ "$_health_code" == "200" ]]; then
+  echo "OK   /health (${_health_code})"
+  while IFS= read -r _hline; do
+    [[ -z "${_hline}" ]] && continue
+    case "${_hline}" in
+      FAIL\ *)
+        echo "FAIL ${_hline#FAIL }"
+        fail=1
+        ;;
+      WARN\ *)
+        echo "WARN ${_hline#WARN }"
+        ;;
+    esac
+  done < <(
+    python3 -m stock_checker.openbb_health_honesty <"$_health_body" 2>/dev/null || true
+  )
+else
+  echo "FAIL /health → HTTP ${_health_code}"
+  # Legacy fallback: root may still answer when /health is down.
+  check "/" ""
+fi
+rm -f "$_health_body"
+check "/desk" "Overview"
+check "/desk" "Listed funds"
+check "/desk" "Crypto leaders"
+check "/desk" "Stock breakouts"
+check "/desk" "Ranked recs plus"
+check "/desk" "live scan"
+check "/desk" "cycle "
+check "/desk" "this pass"
+# Mode A #4: signed shared desk account pin (legacy root ≠ named desk).
+check "/desk" "desk "
+check "/desk/api/leaderboard" "shared_desk"
+check "/desk/charts" "Charts"
+check "/desk/charts" "listed-fund sleeves"
+check "/desk/api/charts" "scan_report_coverage"
+check "/desk/book" "live scan"
+check "/desk/book" "cycle "
+check "/desk/screener" "Screener"
+check "/desk/screener" "Listed funds"
+check "/desk/screener" "Crypto leaders"
+check "/desk/screener" "Stock breakouts"
+check "/desk/screener" "live scan"
+check "/desk/screener" "cycle "
+check "/desk/screener" "this pass"
+check "/desk/breadth" "Cycle progress"
+check "/desk/breadth" "this pass"
+# Older archives rewrite heading + session; Coverage must sit in the report body.
+scan_day="$(date -u +%F)"
+check "/desk/scan-log/${scan_day}" "Coverage:"
+check "/desk/ops" "cycle "
+check "/desk/ops" "this pass"
+check "/desk/ops" "Last full cycle"
+check "/desk/ops" "Ledger last fill"
+check "/desk/breadth" "Scan pulse"
+check "/desk/book" "Holdings"
+check "/desk/ideas" "Paper candidates"
+check "/desk/ideas" "live scan"
+check "/desk/ideas" "cycle "
+check "/desk/ideas" "this pass"
+check "/desk/ideas" "Listed funds"
+check "/desk/ideas" "Crypto leaders"
+check "/desk/ideas" "Stock breakouts"
+check "/desk/ideas" "Watched repos"
+check "/desk/ops" "ops-ai-mode"
+check "/desk/api" "scan_breadth"
+check "/desk/api/leaderboard" "price_coverage"
+check "/desk/api/charts" "from_buy"
+check "/desk/api/charts" "screener_counts"
+check "/desk/static/charts.js" "renderScreenerCountsGlance"
+check "/desk/static/charts.js" "listed funds"
+check "/desk/api/config" "ai_mode"
+# Mode A: named account without portfolio.json must not look like a €0 reset.
+check "/desk?account=zzzmissing" "missing ledger"
+check "/desk/static/desk.css" ""
+check "/desk/static/charts.js" ""
+check "/desk/static/d3.min.js" ""
+check "/desk/static/desk.js" "ops-config"
+
+# JSON field presence
+api_json="$(mktemp)"
+if curl -sf --max-time 20 "${BASE}/desk/api" -o "$api_json" \
+  && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert "scan_breadth" in d and "holdings" in d' "$api_json"; then
+  echo "OK   /desk/api fields"
+else
+  echo "FAIL /desk/api missing scan_breadth or holdings"
+  fail=1
+fi
+rm -f "$api_json"
+
+if [[ "$fail" -ne 0 ]]; then
+  echo "SMOKE FAILED"
+  exit 1
+fi
+echo "SMOKE PASSED"

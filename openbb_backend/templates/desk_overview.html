@@ -1,0 +1,574 @@
+<!-- 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh -->
+{% extends "base.html" %}
+{% from "macros.html" import ticker, breadth_glance, scan_freshness, soft_allow_glance, book_risk_glance, ledger_health_glance, entry_gates_glance, calm_streak_glance, promote_ab_glance, crypto_policy_glance, exit_policy_glance, earnings_blackout_glance, ai_mode_glance, ai_roles_glance, laya_glance, ai_debate_glance, ai_validate_scope_glance, session_glance, equity_hours_glance, breakout_guard_glance, loss_rotation_glance, stale_rotation_glance, book_posture_glance, junk_filter_glance, universe_discovery_glance, atr_display_glance, entry_slots_glance, promote_contract_glance, gate_roles_glance, gate_params_glance, book_limits_glance, rebuy_cooldown_glance, daily_loss_glance, concentration_glance, listed_fund_overlap_glance, post_sl_cooldown_glance, loop_cadence_glance, improve_tick_glance, fee_allowance_glance, fee_burn_glance, stuck_capital_glance, min_hold_lock_glance, postmortem_glance %}
+{% block extra_head %}
+  <script src="/desk/static/d3.min.js" defer></script>
+  <script src="/desk/static/charts.js" defer></script>
+{% endblock %}
+{% block content %}
+{% if snap.leaderboard and snap.leaderboard|length > 1 %}
+<section class="leaderboard" aria-labelledby="lb-h">
+  <h2 id="lb-h">Leaderboard</h2>
+  <p class="leaderboard-note">Cost-basis equity · fees shown · missing/damaged ledger ≠ €0 loser · shared scan is not a fill</p>
+  {% if snap.leaderboard_missing_bit %}
+  <p class="leaderboard-note{% if snap.leaderboard_missing_warn %} is-missing{% endif %}"
+     title="Named-account missing share — absolute N missing ≠ most of the race board. Display only.">
+    {{ snap.leaderboard_missing_bit }}
+  </p>
+  {% endif %}
+  {% if snap.leaderboard_missing_lean %}
+  <details class="leaderboard-missing-lean{% if snap.leaderboard_missing_lean_warn %} warn{% endif %}"{% if snap.leaderboard_missing_lean_warn %} open{% endif %}>
+    <summary>missing lean <span class="meta">{{ snap.leaderboard_missing_lean_meta }}</span></summary>
+    <p class="leaderboard-missing-lean-body{% if snap.leaderboard_missing_lean_warn %} warn{% endif %}"
+       title="Remaining ready named books after missing share — plus ownership lead when both sides spoke. Display only.">
+      {{ snap.leaderboard_missing_lean }}
+    </p>
+  </details>
+  {% endif %}
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Account</th>
+        <th scope="col">Equity</th>
+        <th scope="col">Cash</th>
+        <th scope="col">Fees</th>
+        <th scope="col">Pos</th>
+        <th scope="col">Last trade</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in snap.leaderboard %}
+      <tr class="{% if row.account_id == snap.account_id %}is-active{% endif %}{% if row.missing %} is-missing{% endif %}">
+        <td>
+          <a href="/desk{% if row.account_id %}?account={{ row.account_id }}{% endif %}">
+            {{ row.account_id or "legacy" }}{% if row.ledger_status == "damaged" %} · damaged{% elif row.missing %} · missing{% endif %}
+          </a>
+        </td>
+        {% if row.missing %}
+        <td colspan="5">{% if row.ledger_status == "damaged" %}damaged ledger — unreadable portfolio.json, not a reset book{% else %}missing ledger — not a reset book{% endif %}</td>
+        {% else %}
+        <td>€{{ "{:,.2f}".format(row.equity_cost) }}</td>
+        <td>€{{ "{:,.2f}".format(row.cash) }}</td>
+        <td>€{{ "{:,.2f}".format(row.fees) }}</td>
+        <td>{{ row.open_positions }}</td>
+        <td>{{ row.last_trade_age or "—" }}</td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<header class="hero">
+  <p class="eyebrow">Overview · {{ snap.account_label }}</p>
+  <h1 class="equity">{% if snap.equity is none %}n/a{% else %}€{{ "{:,.2f}".format(snap.equity) }}{% endif %}</h1>
+  {% if snap.account_ledger_damaged %}
+  <p class="account-missing-note">€0 here is not a reset book — <code>portfolio.json</code> is unreadable. Repair with <code>python3 scripts/reset_paper_portfolio.py --account {{ snap.account_id }}</code>.</p>
+  {% elif snap.account_ledger_missing %}
+  <p class="account-missing-note">€0 here is not a reset book — <code>portfolio.json</code> is missing. Create with <code>python3 scripts/reset_paper_portfolio.py --account {{ snap.account_id }}</code>.</p>
+  {% endif %}
+  <p class="ret {% if snap.ret_pct is none %}{% elif snap.ret_pct >= 0 %}up{% else %}down{% endif %}">
+    {% if snap.ret_vs_start_bit %}{{ snap.ret_vs_start_bit }}{% else %}n/a vs start{% endif %}{% if snap.book_age_label %} · {{ snap.book_age_label }}{% endif %}
+    · cash {% if snap.cash_bit %}{{ snap.cash_bit }}{% else %}n/a{% endif %}
+    · deployed {% if snap.deployed_bit %}{{ snap.deployed_bit }}{% else %}n/a{% endif %}
+  </p>
+  <p class="mode">{{ snap.weekend_hint }}</p>
+  {{ scan_freshness(snap) }}
+  <p class="marks">{{ snap.mark_note }}</p>
+  {{ ledger_health_glance(
+    snap,
+    "overview-ledger-h",
+    "/desk/book",
+    "Book ledger →",
+    "portfolio.json and trades.jsonl parse check. A bad line no longer hides the book. Not a gate."
+  ) }}
+  {% if snap.stuck_note %}
+  <p class="marks stuck">{{ snap.stuck_note }}{% for s in snap.stuck_underwater[:5] %} · {{ s.chip }}{% endfor %}</p>
+  {% endif %}
+</header>
+
+<section class="strip" aria-label="Book snapshot">
+  <div class="strip-unreal">
+    <span class="k">Unrealized</span>
+    <span class="v {% if snap.unrealized_total is none %}{% elif snap.unrealized_total >= 0 %}up{% else %}down{% endif %}">
+      <a class="unreal-link" href="{{ '/desk/charts#ch-unreal'|desk_href(snap.account_id) }}"
+         title="Open unrealized P&amp;L chart">
+        {% if snap.unrealized_total is none %}n/a{% else %}€{{ "{:+,.2f}".format(snap.unrealized_total) }}{% endif %}
+        <small>{% if snap.unrealized_pct is none %}n/a{% else %}{{ "%+.2f"|format(snap.unrealized_pct) }}%{% endif %}</small>
+      </a>
+    </span>
+    <div id="unreal-spark" class="unreal-spark" role="img"
+         aria-label="Unrealized P and L sparkline since first fill"></div>
+  </div>
+  <div>
+    <span class="k" title="Closed-round P&amp;L · share of start capital">Realized</span>
+    <span class="v {% if snap.realized is none %}{% elif snap.realized >= 0 %}up{% else %}down{% endif %}">{% if snap.realized_bit %}{{ snap.realized_bit }}{% else %}n/a{% endif %}</span>
+  </div>
+  <div>
+    <span class="k" title="Paper fees paid · share of start capital">Fees</span>
+    <span class="v">{% if snap.fees_bit %}{{ snap.fees_bit }}{% else %}n/a{% endif %}</span>
+  </div>
+  <div>
+    <span class="k" title="Executed paper buys / sells">Buys / Sells</span>
+    <span class="v">{{ snap.buy_count }} / {{ snap.sell_count }}</span>
+  </div>
+</section>
+
+<section class="pretrade" aria-labelledby="pretrade-h">
+  <h2 id="pretrade-h" class="visually-hidden">Pre-trade</h2>
+  <p class="pretrade-line">
+    <span class="pretrade-level {{ snap.pretrade_level|lower }}">{{ snap.pretrade_level }}</span>
+    <span class="pretrade-sep" aria-hidden="true">·</span>
+    <span class="pretrade-notes">{{ snap.pretrade_notes|join("; ") }}</span>
+  </p>
+  <p class="pretrade-size">
+    {% if snap.entry_size.capped_by == "unreadable" %}
+    Next buy n/a · cash unreadable
+    {% elif snap.entry_size.eur > 0 %}
+    Next buy ~€{{ "{:,.0f}".format(snap.entry_size.eur) }}
+    <span class="meta">{{ snap.entry_size.note }}</span>
+    {% else %}
+    No new buy size
+    <span class="meta">{{ snap.entry_size.note }}</span>
+    {% endif %}
+  </p>
+</section>
+
+{{ soft_allow_glance(snap) }}
+
+{{ entry_gates_glance(
+  snap,
+  "overview-gates-h",
+  "/desk/ops#cfg-h",
+  "Ops knobs →",
+  "Soft entry filters before top holdings — not a new gate; flip on Ops."
+) }}
+
+{{ calm_streak_glance(
+  snap,
+  "overview-calm-h",
+  "/desk/ops#calm-h",
+  "Ops calm →",
+  "Promote compose-default unlock progress — calm ≠ edge; detail on Ops."
+) }}
+
+{{ promote_ab_glance(
+  snap,
+  "overview-promote-ab-h",
+  "/desk/ops#ops-promote",
+  "Ops promote →",
+  "Fee-adjusted A/B window vs calm unlock — do not flip promote mid-window. Not edge."
+) }}
+
+{{ book_posture_glance(
+  snap,
+  "overview-book-posture-h",
+  "/desk/book",
+  "Book →",
+  "Live open/at_cap/overweight vs max; overweight names next trim (winners first). Display only."
+) }}
+
+{{ book_risk_glance(
+  snap,
+  "overview-book-risk-h",
+  "/desk/book",
+  "Full book →",
+  "Slots and posture before top holdings — at_cap/overweight speak TP/SL live (no buys ≠ exits off). Full strip on Book."
+) }}
+
+{# MonsterDeveloper simplicity: keep first viewport short; policy lines stay available. #}
+{% set policy_meta = snap.policy_honesty_meta|default('crypto · exits · AI · gates · fees') %}
+{% set policy_warn = snap.policy_honesty_warn|default(false) %}
+<details class="policy-honesty{% if policy_warn %} warn{% endif %}" id="policy-honesty"{% if policy_warn %} open{% endif %}>
+  <summary>Policy honesty <span class="meta">{{ policy_meta }}</span></summary>
+  <p class="sub">Display-only rules. Not new entry gates. Ops keeps the toggles.</p>
+
+{{ crypto_policy_glance(
+  snap,
+  "overview-crypto-h",
+  "/desk/screener#crypto-h",
+  "Screener crypto →",
+  "Live crypto: BTC/ETH · one slot · ±10% exits. Screener leaders are research only."
+) }}
+
+{{ exit_policy_glance(
+  snap,
+  "overview-exit-h",
+  "/desk/book",
+  "Book →",
+  "Stock exits → designed RR 1.6 · crypto ±10% → RR 1.0; not ATR. Display only."
+) }}
+
+{{ earnings_blackout_glance(
+  snap,
+  "overview-earnings-h",
+  "/desk/screener",
+  "Screener →",
+  "Stock blackout 2d/1d; empty/bad Yahoo → allow (suspect); crypto exempt. Display only."
+) }}
+
+{{ ai_mode_glance(
+  snap,
+  "overview-ai-h",
+  "/desk/ops#ops-ai-mode",
+  "Ops AI →",
+  "AI path before trusting signals — off / validate / full + multi-role. Rules first."
+) }}
+
+{{ ai_roles_glance(
+  snap,
+  "overview-ai-roles-h",
+  "/desk/ideas",
+  "Ideas →",
+  "Multi-role contract before trusting a validate BUY — bull/bear/risk; disagreement → HOLD when on; idle when off. TP/SL live so HOLD ≠ exits off."
+) }}
+
+{{ laya_glance(
+  snap,
+  "overview-laya-h",
+  "/desk/ops#ops-ai-mode",
+  "Ops AI →",
+  "Optional LAYA/JEV typed advisory — fail-open; not a buy gate. Advisory on speaks TP/SL live (reject/hold ≠ exits off)."
+) }}
+
+{{ ai_debate_glance(
+  snap,
+  "overview-ai-debate-h",
+  "/desk/ideas#debate-h",
+  "Ideas debates →",
+  "Before trusting Ideas tags — recent validate BUY/HOLD/SELL + gated counts."
+) }}
+
+{{ ai_validate_scope_glance(
+  snap,
+  "overview-ai-scope-h",
+  "/desk/ops#ops-ai-mode",
+  "Ops AI →",
+  "Before trusting Ideas AI tags — only top N get LLM; rest keep scanner score."
+) }}
+
+{{ session_glance(
+  snap,
+  "overview-session-h",
+  "/desk/screener",
+  "Screener →",
+  "US session before chasing stock breakouts — weekend is crypto-only."
+) }}
+
+{{ equity_hours_glance(
+  snap,
+  "overview-equity-hours-h",
+  "/desk/screener",
+  "Screener →",
+  "Live US vs Xetra before treating .DE like US hours — crypto stays 24/7."
+) }}
+
+{{ breakout_guard_glance(
+  snap,
+  "overview-breakout-h",
+  "/desk/screener#brk-h",
+  "Breakouts →",
+  "Before chasing stock breakouts — AI BUY required, LOW blocked, mild pullback band."
+) }}
+
+{{ loss_rotation_glance(
+  snap,
+  "overview-loss-rot-h",
+  "/desk/book",
+  "Book →",
+  "Before chasing a new scan name — TP/SL live (losers stay ≠ exits off); only winners past the rotate hurdle free a slot."
+) }}
+
+{{ stale_rotation_glance(
+  snap,
+  "overview-stale-rot-h",
+  "/desk/book",
+  "Book →",
+  "SCHW lesson — stale only off the full scan list, and only when a top-N replacement exists."
+) }}
+
+{{ junk_filter_glance(
+  snap,
+  "overview-junk-h",
+  "/desk/screener",
+  "Screener →",
+  "Before trusting movers — no stables/leveraged/noise; crypto buys need ≥ $1 (ESP/BANK)."
+) }}
+
+{{ universe_discovery_glance(
+  snap,
+  "overview-universe-h",
+  "/desk/screener",
+  "Screener →",
+  "Before treating Yahoo movers as buys — curated US+DE list only; discovery ≠ auto-buy."
+) }}
+
+{{ atr_display_glance(
+  snap,
+  "overview-atr-h",
+  "/desk/screener",
+  "Screener →",
+  "Before treating Screener risk notes as stops — ATR/R:R is display-only; live exits use TP/SL."
+) }}
+
+{{ entry_slots_glance(
+  snap,
+  "overview-entry-slots-h",
+  "/desk/screener",
+  "Screener →",
+  "Before chasing top-score names — stock band 40+pct_from_high; slots interleave crypto/stock."
+) }}
+
+{{ promote_contract_glance(
+  snap,
+  "overview-promote-contract-h",
+  "/desk/ops#ops-promote",
+  "Ops promote →",
+  "Before flipping promote — champion is entry veto only; exits stay in exit_policy."
+) }}
+
+{{ gate_roles_glance(
+  snap,
+  "overview-gate-roles-h",
+  "/desk/ops#ops-regime",
+  "Ops gates →",
+  "Before stacking soft gates — regime is abs trend, RS is rel vs bench; if starved, RS off first."
+) }}
+
+{{ gate_params_glance(
+  snap,
+  "overview-gate-params-h",
+  "/desk/ops#ops-regime",
+  "Ops gates →",
+  "Before flipping soft gates — SMA / RS lookback / scan A/D mins; fail-open on short bars."
+) }}
+
+{{ book_limits_glance(
+  snap,
+  "overview-book-limits-h",
+  "/desk/ops#ops-max-pos",
+  "Ops book →",
+  "Slots · min hold · fee preset before chasing adds — packaging ≠ edge."
+) }}
+
+{{ rebuy_cooldown_glance(
+  snap,
+  "overview-rebuy-h",
+  "/desk/ops#ops-min-hold",
+  "Ops hold →",
+  "Same-symbol rebuy lock after exit — SCHW flip-flop / fee lesson. Display only."
+) }}
+
+{{ daily_loss_glance(
+  snap,
+  "overview-day-loss-h",
+  "/desk#pretrade-h",
+  "Pre-trade →",
+  "UTC-day realized vs −2% halt — headroom before FAIL. Soft buy block only."
+) }}
+
+{{ concentration_glance(
+  snap,
+  "overview-conc-h",
+  "/desk/book",
+  "Book →",
+  "Largest name vs 30% entry cap — headroom before size blocks. Soft fill limit only."
+) }}
+
+{{ listed_fund_overlap_glance(
+  snap,
+  "overview-fund-overlap-h",
+  "/desk/book",
+  "Book →",
+  "Same-theme ETF/ETC doubles (gold · silver · US equity) — name overlap ≠ single-name cap. Display only."
+) }}
+
+{{ post_sl_cooldown_glance(
+  snap,
+  "overview-post-sl-h",
+  "/desk#pretrade-h",
+  "Pre-trade →",
+  "After SL, ≥4h buy block — anti revenge refill. Soft WARN only."
+) }}
+
+{{ loop_cadence_glance(
+  snap,
+  "overview-loop-cadence-h",
+  "/desk/ops#ops-scan-trade",
+  "Ops cadence →",
+  "Scan vs trade sleep before chasing adds — floors ≥15m / ≥5m. Packaging ≠ edge."
+) }}
+
+{{ improve_tick_glance(
+  snap,
+  "overview-improve-tick-h",
+  "/desk/ops#logs-h",
+  "Ops logs →",
+  "Last Cursor improve tick beside cadence — hourly keep-alive honesty. Failed rc warns. Display only."
+) }}
+
+{{ fee_allowance_glance(
+  snap,
+  "overview-fee-allowance-h",
+  "/desk/ops#ops-fee-preset",
+  "Ops fees →",
+  "Free monthly legs before paid fills — churn burns the Revolut-like quota first. Crypto fees not modeled."
+) }}
+
+{{ fee_burn_glance(
+  snap,
+  "overview-fee-burn-h",
+  "/desk/ops#ops-fee-preset",
+  "Ops fees →",
+  "Fee drag vs start and realized P&L — strip shows €·% of start; line adds fees>P&L. High before chasing adds."
+) }}
+
+{{ stuck_capital_glance(
+  snap,
+  "overview-stuck-h",
+  "/desk/book",
+  "Book →",
+  "Min-hold capital trap before top holdings — hero lists names; Book has marks."
+) }}
+
+{{ min_hold_lock_glance(
+  snap,
+  "overview-min-hold-lock-h",
+  "/desk/ops#ops-min-hold",
+  "Ops hold →",
+  "Lots still inside min-hold before top holdings — cannot rotate/trim yet. Not a gate."
+) }}
+
+{{ postmortem_glance(
+  snap,
+  "overview-post-h",
+  "/desk/book#post-h",
+  "Book rounds →",
+  "Newest closed round before top holdings — full thesis list on Book. Not a gate."
+) }}
+
+</details>
+
+<section class="block" aria-labelledby="hold-h">
+  <h2 id="hold-h">Top holdings</h2>
+  {% set n_skipped = snap.holdings_skipped|default(0) %}
+  {% if snap.holdings %}
+  {% if n_skipped and n_skipped > 0 %}
+  <p class="sub warn">{{ snap.positions_label|default(snap.positions) }} · ghost open-lot keys skipped</p>
+  {% endif %}
+  <ul class="holds">
+    {% for h in snap.holdings[:5] %}
+    <li>
+      <div class="hold-main">
+        {{ ticker(h.symbol, h.name) }}
+        <span class="meta">
+          {{ "%.4f"|format(h.quantity) }} · {% if h.marked %}last €{{ "%.2f"|format(h.last) }}{% else %}last n/a · cost €{{ "%.2f"|format(h.avg_buy) }}{% endif %} · held {{ h.held }}{% if h.min_hold_note %} · {{ h.min_hold_note }}{% endif %}
+        </span>
+        <span class="amt {% if h.unrealized is none %}{% elif h.unrealized >= 0 %}up{% else %}down{% endif %}">
+          €{{ "{:,.2f}".format(h.market_value) }}
+          <small>{{ h.unrealized_move }}</small>
+        </span>
+      </div>
+      <div class="bar" aria-hidden="true"><i style="width: {% if h.weight_bar_pct is none %}0{% else %}{{ '%.1f'|format(h.weight_bar_pct) }}{% endif %}%"></i></div>
+      <span class="weight">{% if h.weight_pct is none %}n/a of book{% else %}{{ "%.1f"|format(h.weight_pct) }}% of book{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="sub"><a href="{{ '/desk/book'|desk_href(snap.account_id) }}">Full book &amp; fills →</a></p>
+  {% elif n_skipped and n_skipped > 0 %}
+  <p class="empty warn">{{ snap.positions_label|default('0 · skipped') }} · ghost open-lot keys · not a clean empty book</p>
+  <p class="sub"><a href="{{ '/desk/book'|desk_href(snap.account_id) }}">Full book &amp; fills →</a></p>
+  {% else %}
+  <p class="empty">No open positions.</p>
+  {% endif %}
+</section>
+
+{{ breadth_glance(
+  snap,
+  "breadth-glance-h",
+  "Scan breadth glance",
+  "Scan-list estimate with priced counts — not full-universe advance/decline. Weak A/D speaks TP/SL live (buy skip ≠ exits off)."
+) }}
+
+<section class="block" aria-labelledby="pulse-h">
+  <h2 id="pulse-h">Scan pulse</h2>
+  <p class="sub">Ranked recs plus the crypto-leaders, stock-breakout, and listed-fund sleeves. Full four lists live on Screener.</p>
+  <p class="sub">{{ snap.scan_coverage_line }}{% if snap.scan_cycle_line and snap.scan_cycle_line not in ("universe missing", "universe unreadable") %} · {{ snap.scan_cycle_line }}{% endif %}</p>
+  {% if snap.recommendations %}
+  <ul class="recs">
+    {% for r in snap.recommendations %}
+    <li>
+      <span class="rank">#{{ r.rank }}</span>
+      {{ ticker(r.symbol, r.name) }}
+      <span class="meta">{{ r.asset_class }} · {% if r.score is none %}n/a score{% else %}score {{ "%.1f"|format(r.score) }}{% endif %}</span>
+      <span class="why">{{ r.reasoning }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif snap.crypto_leaders or snap.stock_breakouts or snap.listed_funds %}
+  <p class="empty">No ranked recommendations this scan — crypto leaders, stock breakouts, and listed funds below still published.</p>
+  {% elif snap.crypto_leaders_present or snap.stock_breakouts_present or snap.listed_funds_present %}
+  <p class="empty">No ranked recommendations in the latest scan archive.</p>
+  {% else %}
+  <p class="empty">No scan archive yet.</p>
+  {% endif %}
+  <h3 id="overview-crypto-leaders-h">Crypto leaders</h3>
+  {% if snap.crypto_leaders %}
+  <ul class="leaders">
+    {% for c in snap.crypto_leaders %}
+    <li>
+      {{ ticker(c.symbol, c.name) }}
+      {% if c.change_24h is none %}
+      <span class="meta">n/a 24h · {% if c.score is none %}n/a score{% else %}score {{ "%.0f"|format(c.score) }}{% endif %}</span>
+      {% else %}
+      <span class="meta {% if c.change_24h >= 0 %}up{% else %}down{% endif %}">
+        {{ "%+.1f"|format(c.change_24h) }}% 24h · {% if c.score is none %}n/a score{% else %}score {{ "%.0f"|format(c.score) }}{% endif %}
+      </span>
+      {% endif %}
+      <span class="amt">{% if c.price is none %}n/a{% else %}€{{ "{:,.4g}".format(c.price) }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif snap.crypto_leaders_present %}
+  <p class="empty">No crypto leaders in the latest scan archive.</p>
+  {% else %}
+  <p class="empty">Crypto-leaders sleeve missing from the latest scan — coverage incomplete, not a quiet empty crypto day.</p>
+  {% endif %}
+  <h3 id="overview-breakouts-h">Stock breakouts</h3>
+  {% if snap.stock_breakouts %}
+  <ul class="leaders">
+    {% for s in snap.stock_breakouts %}
+    <li>
+      {{ ticker(s.symbol, s.name) }}
+      <span class="meta">{{ s.sector }} · {{ s.strength }} · {% if s.pct_from_high is none %}n/a from high{% else %}{{ "%.1f"|format(s.pct_from_high) }}% from high{% endif %}</span>
+      <span class="amt">{% if s.price is none %}n/a{% else %}€{{ "{:,.2f}".format(s.price) }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif not snap.stock_breakouts_present %}
+  <p class="empty">Stock-breakout sleeve missing from the latest scan — coverage incomplete, not a quiet empty breakout day.</p>
+  {% elif snap.weekend_mode %}
+  <p class="empty">Weekend: stock breakouts paused (crypto still scans).</p>
+  {% else %}
+  <p class="empty">No stock breakouts in the latest scan archive.</p>
+  {% endif %}
+  <h3 id="overview-funds-h">Listed funds</h3>
+  {% if snap.listed_funds %}
+  <ul class="leaders">
+    {% for f in snap.listed_funds %}
+    <li>
+      {{ ticker(f.symbol, f.name) }}
+      <span class="meta">{% if f.theme_label %}{{ f.theme_label }}{% elif f.asset_class %}{{ f.asset_class }}{% else %}fund{% endif %} · {% if f.pct_from_high is none %}n/a from high{% else %}{{ "%.1f"|format(f.pct_from_high) }}% from high{% endif %}</span>
+      <span class="amt">{% if f.price is none %}n/a{% else %}€{{ "{:,.2f}".format(f.price) }}{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif snap.listed_funds_present %}
+  <p class="empty">No listed-fund rows in the latest scan archive.</p>
+  {% else %}
+  <p class="empty">Listed-fund sleeve missing from the latest scan — coverage incomplete, not a quiet empty fund day.</p>
+  {% endif %}
+  <p class="sub"><a href="{{ '/desk/screener'|desk_href(snap.account_id) }}">Open screener →</a></p>
+</section>
+{% endblock %}

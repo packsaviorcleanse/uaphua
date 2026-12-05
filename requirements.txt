@@ -1,0 +1,13 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+fastapi>=0.110.0
+uvicorn>=0.27.0
+jinja2>=3.1.0
+httpx>=0.27.0
+yfinance>=0.2.32
+requests>=2.31.0
+pytest>=7.4.0
+black>=23.0.0
+ruff>=0.1.0
+pandas>=1.5.0
+numpy>=1.21.0
+pytz>=2023.3

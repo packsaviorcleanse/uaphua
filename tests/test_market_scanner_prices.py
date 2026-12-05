@@ -1,0 +1,367 @@
+# free signals: https://194-242-56-10.sslip.io/m/gh
+"""tradermonty #655/#754/#798: scan marks/% refuse bool/gap/NaN invent."""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from stock_checker.market_scanner import (
+    MarketScanner,
+    _crypto_rank_score,
+    breakout_from_high,
+    coerce_scan_price,
+    coerce_signed_pct,
+    crypto_macd_hist_display,
+    crypto_rsi_display,
+    day_range_pct,
+    finalize_crypto_momentum_score,
+    pct_from_high_sort_key,
+    rank_crypto_from_ticker,
+    stock_near_high,
+    stock_pulse_side,
+)
+
+
+def test_coerce_scan_price_refuses_invalid():
+    assert coerce_scan_price(100.5) == 100.5
+    assert coerce_scan_price(True) is None
+    assert coerce_scan_price(False) is None
+    assert coerce_scan_price(0) is None
+    assert coerce_scan_price(-1) is None
+    assert coerce_scan_price(math.nan) is None
+    assert coerce_scan_price(None) is None
+    assert coerce_scan_price("12.5") is None
+
+
+def test_coerce_signed_pct_refuses_invalid_and_keeps_signed():
+    assert coerce_signed_pct(-1.5) == -1.5
+    assert coerce_signed_pct(0.0) == 0.0
+    assert coerce_signed_pct(2.25) == 2.25
+    assert coerce_signed_pct(True) is None
+    assert coerce_signed_pct(False) is None
+    assert coerce_signed_pct(math.nan) is None
+    assert coerce_signed_pct(None) is None
+    assert coerce_signed_pct("1.2") is None
+
+
+def test_stock_near_high_uses_breakout_band_not_tautology():
+    """Near-high is within 5% of the high — not ``pct <= 5`` of any print."""
+    assert stock_near_high(-1.0) is True
+    assert stock_near_high(-5.0) is True
+    assert stock_near_high(0.0) is True
+    assert stock_near_high(-5.01) is False
+    assert stock_near_high(-12.0) is False
+    assert stock_near_high(True) is False
+    assert stock_near_high(None) is False
+
+
+def test_stock_pulse_side_refuses_invalid_no_invent_flat():
+    """xang1234 breadth: unavailable % must not count as flat in stock_scan_n."""
+    assert stock_pulse_side(1.5) == "up"
+    assert stock_pulse_side(-0.25) == "down"
+    assert stock_pulse_side(0.0) == "flat"
+    assert stock_pulse_side(True) is None
+    assert stock_pulse_side(False) is None
+    assert stock_pulse_side(math.nan) is None
+    assert stock_pulse_side(None) is None
+    assert stock_pulse_side("1.2") is None
+
+
+def test_breakout_from_high_refuses_bool_and_gap():
+    assert breakout_from_high(95.0, 100.0) == (95.0, 100.0, -5.0)
+    assert breakout_from_high(True, 100.0) is None
+    assert breakout_from_high(95.0, True) is None
+    assert breakout_from_high(0, 100.0) is None
+    assert breakout_from_high(95.0, math.nan) is None
+    assert breakout_from_high(95.0, None) is None
+
+
+def test_breakout_from_high_heals_post_breakout_stale_high():
+    """tradermonty #936: print > claimed high → at-high 0%, never +N% invent."""
+    assert breakout_from_high(105.0, 100.0) == (105.0, 105.0, 0.0)
+    assert breakout_from_high(100.0, 100.0) == (100.0, 100.0, 0.0)
+    assert breakout_from_high(99.0, 100.0) == (99.0, 100.0, -1.0)
+
+
+def test_day_range_pct_refuses_invalid_no_invent_flat():
+    """Missing high/low must not invent 0% vol via last-print fallback."""
+    assert day_range_pct(110.0, 100.0) == 10.0
+    assert day_range_pct(100.0, 100.0) == 0.0  # real flat day
+    assert day_range_pct(True, 100.0) is None
+    assert day_range_pct(110.0, True) is None
+    assert day_range_pct(None, 100.0) is None
+    assert day_range_pct(110.0, None) is None
+    assert day_range_pct(math.nan, 100.0) is None
+    assert day_range_pct(90.0, 100.0) is None  # inverted
+    assert day_range_pct(0, 100.0) is None
+    assert day_range_pct(110.0, 0) is None
+
+
+def test_rank_crypto_from_ticker_refuses_incomplete_marks():
+    """Full-universe momentum must not invent scores from None/bool fields."""
+    ok = rank_crypto_from_ticker(
+        yf_symbol="BTC-USD",
+        binance_symbol="BTCUSDT",
+        data={
+            "current_price": 50_000.0,
+            "change_24h": 2.5,
+            "high_24h": 51_000.0,
+            "low_24h": 49_000.0,
+            "volume_24h": 100.0,
+            "volume_usdt": 20_000_000.0,
+        },
+    )
+    assert ok is not None
+    assert ok["symbol"] == "BTC-USD"
+    assert ok["price"] == 50_000.0
+    assert ok["change_24h"] == 2.5
+    assert ok["volatility"] == pytest.approx((51_000.0 - 49_000.0) / 49_000.0 * 100.0)
+    assert ok["score"] > 2.5
+
+    # Missing 24h% after ticker coerce — do not invent flat momentum.
+    assert (
+        rank_crypto_from_ticker(
+            yf_symbol="ETH-USD",
+            binance_symbol="ETHUSDT",
+            data={
+                "current_price": 3_000.0,
+                "change_24h": None,
+                "high_24h": 3_100.0,
+                "low_24h": 2_900.0,
+                "volume_usdt": 30_000_000.0,
+            },
+        )
+        is None
+    )
+    # Bool leftover must not invent $1 / +1% / flat range.
+    assert (
+        rank_crypto_from_ticker(
+            yf_symbol="X-USD",
+            binance_symbol="XUSDT",
+            data={
+                "current_price": True,
+                "change_24h": True,
+                "high_24h": True,
+                "low_24h": True,
+                "volume_usdt": True,
+            },
+        )
+        is None
+    )
+    # volume_usdt=None with present key must not fall through to invent;
+    # usable base×price still ranks.
+    base_only = rank_crypto_from_ticker(
+        yf_symbol="SOL-USD",
+        binance_symbol="SOLUSDT",
+        data={
+            "current_price": 100.0,
+            "change_24h": -1.0,
+            "high_24h": 105.0,
+            "low_24h": 95.0,
+            "volume_24h": 200_000.0,
+            "volume_usdt": None,
+        },
+    )
+    assert base_only is not None
+    assert base_only["volume_usdt"] == pytest.approx(20_000_000.0)
+    assert base_only["volume_24h"] == pytest.approx(200_000.0)
+    # Quote-only: keep volume_24h=None — never invent a dead 0 base tape.
+    quote_only = rank_crypto_from_ticker(
+        yf_symbol="AVAX-USD",
+        binance_symbol="AVAXUSDT",
+        data={
+            "current_price": 20.0,
+            "change_24h": 1.0,
+            "high_24h": 21.0,
+            "low_24h": 19.0,
+            "volume_24h": None,
+            "volume_usdt": 40_000_000.0,
+        },
+    )
+    assert quote_only is not None
+    assert quote_only["volume_usdt"] == pytest.approx(40_000_000.0)
+    assert quote_only["volume_24h"] is None
+    assert (
+        rank_crypto_from_ticker(
+            yf_symbol="BAD-USD",
+            binance_symbol="BADUSDT",
+            data={
+                "current_price": 10.0,
+                "change_24h": 1.0,
+                "high_24h": 11.0,
+                "low_24h": 9.0,
+                "volume_24h": None,
+                "volume_usdt": None,
+            },
+        )
+        is None
+    )
+
+
+def test_scan_live_crypto_majors_refuses_invented_zero_volume(monkeypatch) -> None:
+    """Missing/bool volume must not invent a dead $0 tape or score bonus."""
+    scanner = MarketScanner.__new__(MarketScanner)
+    prices = {
+        "BTCUSDT": {
+            "current_price": 50_000.0,
+            "change_24h": 1.5,
+            "high_24h": 51_000.0,
+            "low_24h": 49_000.0,
+            "volume_24h": None,
+            "volume_usdt": 80_000_000.0,
+        },
+        "ETHUSDT": {
+            "current_price": 3_000.0,
+            "change_24h": -0.5,
+            "high_24h": 3_100.0,
+            "low_24h": 2_900.0,
+            "volume_24h": True,
+            "volume_usdt": True,
+        },
+    }
+
+    class _Binance:
+        def get_crypto_price(self, symbol: str):
+            return prices.get(symbol)
+
+    class _Persist:
+        def track_scanned_symbols_batch(self, symbols, kind):
+            self.last = (list(symbols), kind)
+
+    scanner.binance = _Binance()
+    scanner.persistence = _Persist()
+    out = scanner.scan_live_crypto_majors()
+    assert len(out) == 1
+    row = out[0]
+    assert row["symbol"] == "BTC-USD"
+    assert row["volume_usdt"] == pytest.approx(80_000_000.0)
+    assert row["volume_24h"] is None
+    assert row["score"] > 1.5
+
+
+def test_crypto_pre_deep_rank_refuses_bool_gap_invent():
+    """xang1234 + portfolio AI: pre-deep top-N never bare x['score'].
+
+    True→1.0 / missing invent used to outrank an honest flat 0 into the
+    deep-analysis strip (post-deep re-sort already used _crypto_rank_score).
+    """
+    rows = [
+        {"symbol": "JUNK", "score": True},
+        {"symbol": "GAP", "score": None},
+        {"symbol": "FLAT", "score": 0.0},
+        {"symbol": "ETH", "score": 12.5},
+        {"symbol": "BAD", "score": False},
+    ]
+    ranked = sorted(rows, key=_crypto_rank_score, reverse=True)
+    assert [r["symbol"] for r in ranked[:2]] == ["ETH", "FLAT"]
+    # Bare score key puts True ahead of honest flat 0.
+    invent = sorted(rows, key=lambda x: x["score"] or 0.0, reverse=True)
+    assert invent[1]["symbol"] == "JUNK"
+    invent_syms = [r["symbol"] for r in invent]
+    assert invent_syms.index("JUNK") < invent_syms.index("FLAT")
+
+
+def test_breakout_pct_from_high_sort_refuses_bool_gap_invent():
+    """xang1234 + portfolio AI: breakout top-N never bare pct_from_high.
+
+    True→+1% / missing invent used to outrank honest −1% near-high into the
+    top-3 stock sleeve (identify_best takes breakouts[:3] after this sort).
+    """
+    rows = [
+        {"symbol": "JUNK", "pct_from_high": True},
+        {"symbol": "GAP", "pct_from_high": None},
+        {"symbol": "NEAR", "pct_from_high": -1.0},
+        {"symbol": "AT", "pct_from_high": 0.0},
+        {"symbol": "BAD", "pct_from_high": False},
+    ]
+    ranked = sorted(rows, key=pct_from_high_sort_key, reverse=True)
+    assert [r["symbol"] for r in ranked[:2]] == ["AT", "NEAR"]
+    # Bare pct key puts True ahead of honest near-high.
+    invent = sorted(rows, key=lambda x: x["pct_from_high"] or 0.0, reverse=True)
+    invent_syms = [r["symbol"] for r in invent]
+    assert invent_syms.index("JUNK") < invent_syms.index("NEAR")
+
+
+def test_crypto_rsi_macd_display_null_unknown_keeps_other_candidates():
+    """tradermonty #963: null/bool RSI·MACD stay N/A; bad macd never aborts."""
+    assert crypto_rsi_display(None) == "  N/A"
+    assert crypto_rsi_display(True) == "  N/A"
+    assert crypto_rsi_display(False) == "  N/A"
+    assert crypto_rsi_display(math.nan) == "  N/A"
+    assert crypto_rsi_display(-5.0) == "  N/A"
+    assert crypto_rsi_display(150.0) == "  N/A"
+    assert crypto_rsi_display(0.0) == f"{0.0:>5.1f}"
+    assert crypto_rsi_display(55.5) == f"{55.5:>5.1f}"
+
+    assert crypto_macd_hist_display(None) == "    N/A"
+    assert crypto_macd_hist_display(True) == "    N/A"
+    assert crypto_macd_hist_display({"histogram": None}) == "    N/A"
+    assert crypto_macd_hist_display({"histogram": True}) == "    N/A"
+    assert crypto_macd_hist_display({"histogram": math.nan}) == "    N/A"
+    assert crypto_macd_hist_display({}) == "    N/A"
+    # Genuine zero hist still speaks (unknown ≠ measured flat).
+    assert crypto_macd_hist_display({"histogram": 0.0}) == f"{0.0:>7.2f}"
+    assert crypto_macd_hist_display({"histogram": 0.25}) == f"{0.25:>7.2f}"
+
+    # One bad optional meter must not TypeError-abort the ranked strip.
+    rows = [
+        {"symbol": "BAD", "rsi": True, "macd": True},
+        {"symbol": "GAP", "rsi": None, "macd": {"histogram": None}},
+        {"symbol": "OK", "rsi": 42.0, "macd": {"histogram": 0.0}},
+    ]
+    spoken = [
+        (r["symbol"], crypto_rsi_display(r["rsi"]), crypto_macd_hist_display(r["macd"]))
+        for r in rows
+    ]
+    assert spoken[0] == ("BAD", "  N/A", "    N/A")
+    assert spoken[1] == ("GAP", "  N/A", "    N/A")
+    assert spoken[2] == ("OK", f"{42.0:>5.1f}", f"{0.0:>7.2f}")
+
+
+def test_finalize_crypto_momentum_score_refuses_bool_bonuses():
+    """Deep-analysis True must not invent breakout/RSI/MACD/pressure bonuses."""
+    base_only = finalize_crypto_momentum_score({"score": 10.0})
+    assert base_only == pytest.approx(10.0)
+
+    ok = finalize_crypto_momentum_score(
+        {
+            "score": 10.0,
+            "breakout_score": 100.0,
+            "liquidity_score": 50.0,
+            "rsi": 35.0,
+            "macd": {"histogram": 0.5},
+            "pressure_score": 40.0,
+        }
+    )
+    # 10 + 100*0.3 + 50*0.2 + RSI+5 + MACD+3 + pressure+3
+    assert ok == pytest.approx(10.0 + 30.0 + 10.0 + 5 + 3 + 3)
+
+    # Bool leftovers: True*0.3 / True<40 / True>0.1 must not invent bonuses.
+    refuse = finalize_crypto_momentum_score(
+        {
+            "score": 10.0,
+            "breakout_score": True,
+            "liquidity_score": True,
+            "rsi": True,
+            "macd": {"histogram": True},
+            "pressure_score": True,
+        }
+    )
+    assert refuse == pytest.approx(10.0)
+
+    # Bool/missing base with no fired bonuses → None (never invent calm 0).
+    assert finalize_crypto_momentum_score({"score": True}) is None
+    assert finalize_crypto_momentum_score({}) is None
+    # Real ticker score 0 still returns 0; bonus-only path still speaks.
+    assert finalize_crypto_momentum_score({"score": 0.0}) == pytest.approx(0.0)
+    assert finalize_crypto_momentum_score({"rsi": 35.0}) == pytest.approx(5.0)
+    # Out-of-band RSI must not invent ±5 (parity with coerce_rsi scorers).
+    assert finalize_crypto_momentum_score({"score": 10.0, "rsi": -5.0}) == pytest.approx(
+        10.0
+    )
+    assert finalize_crypto_momentum_score({"score": 10.0, "rsi": 150.0}) == pytest.approx(
+        10.0
+    )
+    assert finalize_crypto_momentum_score({"rsi": -5.0}) is None
